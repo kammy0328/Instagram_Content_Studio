@@ -138,6 +138,18 @@ jobs:
           Copy-Item $out selftest-update-ui.txt -ErrorAction SilentlyContinue
           if (-not (Test-Path $out) -or -not (Select-String -Path $out -Pattern "RESULT: ALL PASSED" -Quiet)) { exit 1 }
 
+      - name: 내보내기 흐름 점검 (실제 화면, 내보내기 → 렌더링 끝까지, 한글 폴더)
+        run: |
+          $exe = (Resolve-Path "dist/InstagramContentStudio/InstagramContentStudio.exe").Path
+          $out = Join-Path $env:RUNNER_TEMP "selftest_export_ui.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest-export-ui", "`"$out`"" -PassThru
+          if (-not $p.WaitForExit(360000)) { $p | Stop-Process -Force; Write-Host "시간 초과" }
+          Write-Host "exit code: $($p.ExitCode)"
+          if (Test-Path $out) { Get-Content $out -Encoding UTF8 } else { Write-Host "결과 파일이 없습니다" }
+          if (Test-Path "$out.fatal") { Write-Host "---- fatal"; Get-Content "$out.fatal" -Encoding UTF8 }
+          Copy-Item $out selftest-export-ui.txt -ErrorAction SilentlyContinue
+          if (-not (Test-Path $out) -or -not (Select-String -Path $out -Pattern "RESULT: ALL PASSED" -Quiet)) { exit 1 }
+
       - name: exe 실행 스모크 (창이 뜨고 8초간 살아있는지 + 스크린샷)
         run: |
           $exe = (Resolve-Path "dist/InstagramContentStudio/InstagramContentStudio.exe").Path
@@ -234,6 +246,7 @@ jobs:
             diag-color.log
             selftest-windows.txt
             selftest-update-ui.txt
+            selftest-export-ui.txt
             smoke-screenshot.png
           if-no-files-found: ignore
 

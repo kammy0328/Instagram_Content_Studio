@@ -249,6 +249,10 @@ def main(argv: list[str] | None = None) -> int:
         from .selftest import run_selftest
 
         return run_selftest(args[1] if len(args) > 1 else None)
+    if args and args[0] == "--selftest-export-ui" and len(args) > 1:  # CI: 실제 화면에서 내보내기 끝까지
+        from .selftest_export import run_export_ui_selftest
+
+        return run_export_ui_selftest(args[1])
     if args and args[0] == "--selftest-update-ui" and len(args) > 1:  # CI: 실제 화면에서 업데이트 창 흐름 점검
         from .selftest_ui import run_update_ui_selftest
 
