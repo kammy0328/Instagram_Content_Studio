@@ -121,7 +121,8 @@ def clean_temp() -> Report:
     """렌더링/화면용 임시 그림, 끝난 업데이트 설치 파일."""
     rep = Report()
     tmp = Path(tempfile.gettempdir())
-    for name in ("ics_overlay", "ics_ui"):
+    # ics_ui(체크 표시 등 화면용 작은 그림)는 지우지 않는다: 동시에 떠 있는 다른 창이 쓰고 있을 수 있고 몇 KB 뿐
+    for name in ("ics_overlay",):
         if (tmp / name).is_dir():
             rep.add(tmp / name)
     upd = tmp / "ics_update"

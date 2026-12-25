@@ -160,6 +160,7 @@ class EditorWindow(QMainWindow):
         self.proxy.progress.connect(lambda p: self.proxy_lbl.setText(f"· 미리보기 준비 중 {int(p * 100)}%"))
         self.proxy.finished.connect(self._on_proxy_done)
         self.proxy.audioReady.connect(self._on_audio_ready)
+        self.wavePeaks.connect(lambda pk: self.timeline.set_peaks(pk))
         self.proxy.audioFailed.connect(self._on_audio_failed)
         self.preview.set_source_size(info.display_w, info.display_h)
         self._init_audio_ui()
@@ -371,6 +372,10 @@ class EditorWindow(QMainWindow):
         self.cut_scrub = CutScrubber(self.cutline_thumbs, float(self.project.fps))
         self.cut_scrub.scrubbed.connect(self._cut_scrubbed)
         bv.addWidget(self.cut_scrub)
+        # 평소에는 접어 둔다 (하단을 가볍게). 컷을 프레임 단위로 다듬을 때만 펼침
+        show = bool(self.settings.get("frame_strip", False))
+        self.cut_scrub.setVisible(show)
+        self.frame_strip_btn.setChecked(show)
         self.timeline = TimelineWidget(self.project, self.thumbs)
         self.timeline.playheadRequested.connect(self.goto)
         self.timeline.feedItemClicked.connect(self._feed_clicked)
@@ -481,6 +486,13 @@ class EditorWindow(QMainWindow):
         h.addSpacing(4)
         self.snap_btn = btn("스냅", self.toggle_snap, "스냅 켜기/끄기 (N)", checkable=True, icon="magnet")
         self.snap_btn.setChecked(True)
+        self.frame_strip_btn = btn(
+            "프레임",
+            self.toggle_frame_strip,
+            "지금 컷을 프레임 단위로 펼쳐 보는 띠 켜기/끄기 (컷 경계를 다듬을 때)",
+            checkable=True,
+            icon="scan",
+        )
         h.addSpacing(10)
         self.cut_info = ElidedLabel()
         self.cut_info.setObjectName("hint")
@@ -1603,6 +1615,7 @@ class EditorWindow(QMainWindow):
         self.playback.pause()
         self.credits.flush_pending()
         plan = plan_render(self.project, sections=sections)
+        self._check_black_edges(plan, sections)
         dlg = RenderDialog(plan, self)
         self.render_dialog = dlg
         dlg.startRequested.connect(lambda ow, d=dlg, pl=plan: self._start_render(pl, ow))
@@ -1837,7 +1850,28 @@ class EditorWindow(QMainWindow):
         if not muted:
             self._notify_audio_problem()
 
+    wavePeaks = Signal(object)
+
+    def _load_peaks(self, wav: str) -> None:
+        """타임라인 소리 파형을 뒤에서 계산 (수 초짜리 일이라 화면을 막지 않게)."""
+        import threading
+
+        from .services import audio_peaks
+
+        fps, count = float(self.project.fps), self.project.count
+
+        def work():
+            pk = audio_peaks(wav, fps, count)
+            if pk is not None and not getattr(self, "_closing", False):
+                try:
+                    self.wavePeaks.emit(pk)
+                except RuntimeError:  # 창이 이미 닫힘
+                    pass
+
+        threading.Thread(target=work, name="ics-peaks", daemon=True).start()
+
     def _on_audio_ready(self, wav: str) -> None:
+        self._load_peaks(wav)
         self.playback.set_audio(wav)
         if self.playback.audio.ok:
             self.transport.set_audio_status("")
@@ -1877,14 +1911,60 @@ class EditorWindow(QMainWindow):
             self.proxy_lbl.setToolTip(err)
 
     # ================================================================ 기타
+    def _check_black_edges(self, plan, sections) -> None:
+        """내보내기 전 점검: STORY/REELS 구간의 첫/마지막 프레임이 거의 검정이면 알린다 (페이드, 컷 사이 검은 프레임)."""
+        from ..render.planner import PlanIssue
+
+        st = self.project.state
+        for name, which, s in (("STORY", "story", st.story), ("REELS", "reels", st.reels)):
+            if which not in sections or not s.enabled or s.length < 2:
+                continue
+            for side, f in (("첫", s.start), ("마지막", s.end - 1)):
+                try:
+                    rgb = self.reframer._decode(int(f), 64, 36)
+                except Exception:  # noqa: BLE001 (점검일 뿐: 못 읽으면 건너뜀)
+                    continue
+                if float(rgb.mean()) < 6.0:
+                    plan.issues.append(
+                        PlanIssue(
+                            "warn", f"{name} 구간의 {side} 프레임(f{int(f)})이 검은 화면입니다. 구간 끝을 확인하세요."
+                        )
+                    )
+
+    def toggle_frame_strip(self) -> None:
+        on = self.frame_strip_btn.isChecked()
+        self.settings.set("frame_strip", on)
+        w = self.cut_scrub
+        full = w.sizeHint().height()
+
+        def set_h(v):
+            w.setMaximumHeight(int(v))
+
+        def done():
+            w.setMaximumHeight(16777215)
+            if not self.frame_strip_btn.isChecked():
+                w.setVisible(False)
+
+        if on:
+            w.setMaximumHeight(0)
+            w.setVisible(True)
+            self._update_cut_scrub(self.playhead)
+            motion.animate_value(w, "_strip_anim", 0, full, set_h, motion.NORMAL, done)
+        else:  # 펼칠 때와 같은 속도로 접는다
+            motion.animate_value(w, "_strip_anim", w.height(), 0, set_h, motion.FAST, done)
+
     def toast(self, text: str, ms: int = 2600) -> None:
-        """아래 가운데에 잠깐 떠오르는 알림 (올라오며 나타나고, 흐려지며 사라진다)."""
+        """미리보기 아래쪽에 잠깐 떠오르는 알림 (타임라인/구간 막대를 가리지 않는다)."""
         lbl = self.toast_lbl
         was = lbl.isVisible() and lbl.graphicsEffect() is None
         lbl.setText(text)
         lbl.adjustSize()
         w = self.centralWidget()
-        lbl.move((w.width() - lbl.width()) // 2, w.height() - lbl.height() - 64)
+        pv = self.preview
+        top = pv.mapTo(w, pv.rect().topLeft())
+        x = top.x() + (pv.width() - lbl.width()) // 2
+        y = top.y() + pv.height() - lbl.height() - 18
+        lbl.move(max(8, x), max(8, y))
         lbl.show()
         lbl.raise_()
         if not was:  # 이미 떠 있으면 글자만 바꾼다 (깜빡이지 않게)

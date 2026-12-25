@@ -154,7 +154,8 @@ class CreditRow:
 
 
 def format_person(p: Person) -> str:
-    return f"{p.name} (@{p.handle})" if p.handle else p.name
+    # 인스타그램 ID 는 대소문자를 구분하지 않는다: 소문자로 통일
+    return f"{p.name} (@{p.handle.lower()})" if p.handle else p.name
 
 
 def format_row(role: str, people: list[Person]) -> str:
@@ -178,18 +179,49 @@ def canon_role(role: str) -> tuple[str, bool]:
     return _title_role(r), False
 
 
+# 역할 안에서 대문자 그대로 두는 약어
+_ROLE_ACRONYMS = {
+    "DIT", "DOP", "DP", "VFX", "CG", "CGI", "PD", "AD", "PA", "DI", "MV", "BTS", "AI", "FX", "SFX", "VJ", "DJ",
+    "UI", "PR", "CEO", "CD", "EP", "AE", "MD", "A&R", "2D", "3D", "XR", "VR", "AR", "LED", "FPV",
+}  # fmt: skip
+
+
 def _title_role(r: str) -> str:
-    """사전에 없는 영문 역할의 대소문자를 사전 역할과 맞춘다 ('Art team' -> 'Art Team').
-    모두 대문자이거나(PRODUCTION DESIGN) 대문자가 섞인 단어(VFX, iPhone)는 그대로 둔다."""
-    if not re.search(r"[A-Za-z]", r) or r.upper() == r:
+    """사전에 없는 영문 역할의 대소문자를 사전 역할과 맞춘다 ('Art team', 'PRODUCTION DESIGN' -> 'Art Team',
+    'Production Design'). 약어(DIT, VFX, D.I, 2D)와 대소문자가 섞인 단어(iPhone)는 그대로 둔다."""
+    if not re.search(r"[A-Za-z]", r):
         return r
     words = r.split(" ")
     out = []
     for i, w in enumerate(words):
-        if w.islower() and w.isascii() and w[:1].isalpha() and (i == 0 or w not in _ROLE_SMALL_WORDS):
-            w = w[:1].upper() + w[1:]
-        out.append(w)
+        core = w.strip("()[]/,")
+        if not core.isascii() or not core[:1].isalpha():
+            out.append(w)
+            continue
+        if core.upper() in _ROLE_ACRONYMS or "." in core or any(c.isdigit() for c in core):
+            out.append(w.upper() if core.upper() in _ROLE_ACRONYMS and "." not in core else w)
+        elif not core.isalpha() or (core.isupper() and len(core) <= 2):
+            out.append(w)  # R&D, B-cam, 두 글자 약어
+        elif core.islower() or core.isupper():
+            low = w.lower()
+            if i > 0 and core.lower() in _ROLE_SMALL_WORDS:
+                out.append(low)
+            else:
+                k = low.index(core.lower()[0])
+                out.append(low[:k] + low[k].upper() + low[k + 1 :])
+        else:
+            out.append(w)
     return " ".join(out)
+
+
+def upper_names(rows: list[CreditRow]) -> None:
+    """선택: 영문 이름을 대문자로 통일 (정규화된 줄만, 원문 보존 줄과 ID 는 건드리지 않는다)."""
+    for r in rows:
+        if not r.people or r.text != format_row(r.role, r.people):
+            continue
+        for p in r.people:
+            p.name = p.name.upper()
+        r.text = format_row(r.role, r.people)
 
 
 # '|' 와 모양이 같아 구분자 대신 쓰이는 문자들 (한글 자모 ㅣ, 전각/박스 세로줄 등). 글자 자체가 구분자로만 쓰이므로 무조건 '|' 로 본다.

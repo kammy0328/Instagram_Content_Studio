@@ -220,7 +220,7 @@ def test_timeline_has_no_cut_lane_but_scrubbing_the_playhead_still_works(qapp, w
     tl.fit()
     pump(qapp, 100)
     assert not hasattr(T, "Y_CUT") and not hasattr(tl, "edit_mode") and not hasattr(tl, "cutContextRequested")
-    assert T.Y_STORY == T.RULER_H + 4  # 눈금자 바로 아래가 STORY 레인
+    assert T.Y_WAVE == T.RULER_H + 2 and T.Y_STORY == T.Y_WAVE + T.WAVE_H + 4  # 눈금자, 소리 파형, STORY 레인
     before = [(c.start, c.end) for c in p.state.cuts]
     n0 = len(p._undo)
     y = 5
@@ -2016,3 +2016,52 @@ def test_cut_strip_draws_panning_cuts_without_errors(qapp, win, monkeypatch):
     pump(qapp, 50)
     win.cut_strip.viewport().grab()
     assert not errs
+
+
+def test_simpler_bottom_and_inspector_defaults(qapp, win):
+    """하단 프레임 띠와 화면 배치의 고급 설정은 평소 접혀 있고, 누르면 펼쳐진다. 알림은 미리보기 안에 뜬다."""
+    assert not win.cut_scrub.isVisible() and not win.frame_strip_btn.isChecked()
+    win.frame_strip_btn.click()
+    pump(qapp, 400)
+    assert win.cut_scrub.isVisible() and win.settings.get("frame_strip") is True
+    win.frame_strip_btn.click()
+    pump(qapp, 400)
+    assert not win.cut_scrub.isVisible()
+    le = win.story_panel.layout_editor
+    win.set_tab("story")
+    pump(qapp, 50)
+    assert not le.adv_box.isVisible()
+    le.adv_btn.click()
+    assert le.adv_box.isVisible() and le.auto_crop.isVisible()
+    le.set_advanced(False)
+    from dataclasses import replace
+
+    le.set_value(replace(le.value(), pos_y=0.3))  # 기본값이 아닌 설정은 숨기지 않는다
+    assert le.adv_box.isVisible()
+    win.toast("알림")
+    pump(qapp, 50)
+    t = win.toast_lbl
+    top = win.preview.mapTo(win.centralWidget(), win.preview.rect().topLeft()).y()
+    assert top <= t.y() and t.y() + t.height() <= top + win.preview.height()
+
+
+def test_timeline_waveform_and_preflight_warnings(qapp, win, monkeypatch):
+    import numpy as np
+
+    from ics.core.layout import LayoutParams
+    from ics.render.planner import plan_render
+    from ics.ui.services import audio_peaks
+
+    pk = np.linspace(0, 1, win.project.count).astype("float32")
+    win.timeline.set_peaks(pk)
+    win.timeline.grab()  # 그려도 오류 없음
+    assert audio_peaks("/no/such.wav", 24.0, 10) is None
+    p = win.project
+    p.import_cuts([(0, 100, "a", {}), (100, 240, "b", {})], {"file": "x.xml"})
+    p.set_range("story", 98, 200)  # 앞 컷이 2프레임 걸침
+    p.set_selection_layout("story", LayoutParams("fill"))
+    plan = plan_render(p, sections={"story"})
+    assert any("2프레임짜리 컷 조각" in i.message for i in plan.issues)
+    monkeypatch.setattr(win.reframer, "_decode", lambda f, w, h: np.zeros((h, w, 3), np.uint8))
+    win._check_black_edges(plan, {"story"})
+    assert any("검은 화면" in i.message for i in plan.issues)

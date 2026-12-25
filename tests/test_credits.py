@@ -75,9 +75,9 @@ def test_rows_to_lines_and_review_count():
 
 def test_lookalike_l_and_I_are_treated_as_pipe_with_note():
     for raw, text in [
-        ("GENERATOR l Foo Bar", "GENERATOR | Foo Bar"),
-        ("PRODUCTION SOUND l Foo Bar, Baz Qux", "PRODUCTION SOUND | Foo Bar, Baz Qux"),
-        ("MATCH MOVE I 75mm studio", "MATCH MOVE | 75mm studio"),
+        ("GENERATOR l Foo Bar", "Generator | Foo Bar"),
+        ("PRODUCTION SOUND l Foo Bar, Baz Qux", "Production Sound | Foo Bar, Baz Qux"),
+        ("MATCH MOVE I 75mm studio", "Match Move | 75mm studio"),
         ("ART-TEAM l Foo Bar", "ART-TEAM | Foo Bar"),  # 'ART' 로 잘못 쪼개지지 않는다
         ("3D VFX l STUDIO ABC", "3D VFX | STUDIO ABC"),
     ]:
@@ -88,9 +88,9 @@ def test_lookalike_l_and_I_are_treated_as_pipe_with_note():
 
 def test_pipe_lookalike_characters_are_always_pipes():
     r = parse("LOCATION TEAMㅣGRAY LOCATION")[0]
-    assert r.status == "ok" and r.text == "LOCATION TEAM | GRAY LOCATION"
-    assert parse("PRODUCTION DESIGN｜Mu:E")[0].text == "PRODUCTION DESIGN | Mu:E"
-    assert parse("PRODUCTION DESIGN l Mu:E")[0].text == "PRODUCTION DESIGN | Mu:E"  # 뒤의 ':' 보다 앞의 'l' 이 구분자
+    assert r.status == "ok" and r.text == "Location Team | GRAY LOCATION"
+    assert parse("PRODUCTION DESIGN｜Mu:E")[0].text == "Production Design | Mu:E"
+    assert parse("PRODUCTION DESIGN l Mu:E")[0].text == "Production Design | Mu:E"  # 뒤의 ':' 보다 앞의 'l' 이 구분자
 
 
 def test_lookalike_does_not_swallow_normal_text():
@@ -134,7 +134,7 @@ def test_same_role_is_merged_only_inside_a_block():
 
 
 def test_affiliation_parentheses_are_preserved():
-    assert parse("EDIT | YVNG WING (IDIOTS), NOHP (IDIOTS)")[0].text == "EDIT | YVNG WING (IDIOTS), NOHP (IDIOTS)"
+    assert parse("Edit | YVNG WING (IDIOTS), NOHP (IDIOTS)")[0].text == "Edit | YVNG WING (IDIOTS), NOHP (IDIOTS)"
     assert parse("Director | Foo (Mu:E) @foo_id")[0].text == "Director | Foo (Mu:E) (@foo_id)"
     r = parse("ART DIRECTOR | Jinsil & Bona (Mu:E)")[0]
     assert r.status == "review" and r.candidate_text == "Art Director | Jinsil, Bona (Mu:E)"
@@ -226,7 +226,7 @@ def test_underscore_spacers_and_group_titles_need_no_review():
     assert lines.count("_") == 7  # 묶음 구분 줄은 그대로 (인스타그램은 빈 줄을 지운다)
     assert "Post Production" in lines  # '_' 다음, 역할 줄 앞의 짧은 줄은 묶음 제목
     assert "Art Team | HYUNJOON SHIM, YUJEONG LEE, SEULGI LEE" in lines  # 역할 대소문자를 사전 역할과 맞춤
-    assert "PRODUCTION DESIGN | RAMI" in lines and "D.I | CAPRA (@capra.official.colour)" in lines
+    assert "Production Design | RAMI" in lines and "D.I | CAPRA (@capra.official.colour)" in lines
     assert "Beauty & Cleanup Artist / Lead | JUNG YEON JAE [UNSURFACEWORKS] (@xxeonzae)" in lines
     assert lines[0] == "Director | KIM HYUNSOO (@hyunxu_1ll7)" and lines[-1].startswith("Cleanup | ROTOVERSE")
     # 같은 역할이라도 '_' 로 나뉜 묶음끼리는 합치지 않는다
@@ -247,3 +247,17 @@ def test_caption_and_comments_do_not_start_or_end_with_a_spacer():
     for part in [res.caption, *res.comments]:
         rows = part.split("\n")
         assert rows[0].strip() != "_" and rows[-1].strip() != "_"
+
+
+def test_role_case_ids_and_optional_upper_names():
+    rows = parse("PRODUCTION DESIGN | Rami @RamiArt\nDIT | yang hyuk jae\nvfx supervisor | A\nD.I | CAPRA\n2nd AD | B")
+    lines = C.rows_to_lines(rows)
+    assert lines == [
+        "Production Design | Rami (@ramiart)",
+        "DIT | yang hyuk jae",
+        "VFX Supervisor | A",
+        "D.I | CAPRA",
+        "2nd AD | B",
+    ]
+    C.upper_names(rows)
+    assert C.rows_to_lines(rows)[:2] == ["Production Design | RAMI (@ramiart)", "DIT | YANG HYUK JAE"]

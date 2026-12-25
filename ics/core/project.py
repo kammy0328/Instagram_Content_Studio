@@ -647,8 +647,12 @@ class Project:
         with self.edit("크레딧 원문", ("credits",)):
             self.state.credits_raw = text
 
-    def parse_credits(self, lookup=None, auto_unique: bool = True) -> list[credits_mod.CreditRow]:
+    def parse_credits(
+        self, lookup=None, auto_unique: bool = True, names_upper: bool = False
+    ) -> list[credits_mod.CreditRow]:
         rows = credits_mod.parse_credits(self.state.credits_raw, lookup, auto_unique)
+        if names_upper:
+            credits_mod.upper_names(rows)
         with self.edit("크레딧 정규화", ("credits", "state")):
             self.state.credits_rows = [r.to_dict() for r in rows]
             self.state.comments_override = None
