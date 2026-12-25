@@ -96,6 +96,12 @@ class CreditsPage(QWidget):
         self.auto_unique.setToolTip("동명이인은 자동으로 확정하지 않고 후보로 남깁니다.")
         self.auto_unique.setChecked(True)
         v.addWidget(self.auto_unique)
+        self.names_upper = QCheckBox("영문 이름을 대문자로 통일")
+        self.names_upper.setToolTip(
+            "켜면 KIM HYUNSOO 처럼 영문 이름을 모두 대문자로 맞춥니다.\n"
+            "일부러 소문자로 쓰는 팀/브랜드 이름(izna, aespa)이 있으면 끄세요. 역할과 ID 는 항상 자동으로 맞춥니다."
+        )
+        v.addWidget(self.names_upper)
         r = QHBoxLayout()
         b = QPushButton("정규화 실행")
         b.setObjectName("primary")
@@ -227,7 +233,9 @@ class CreditsPage(QWidget):
     def run_parse(self) -> None:
         self._raw_timer.stop()
         self.project.set_credits_raw(self.raw.toPlainText())
-        rows = self.project.parse_credits(self.iddict.lookup, self.auto_unique.isChecked())
+        rows = self.project.parse_credits(
+            self.iddict.lookup, self.auto_unique.isChecked(), self.names_upper.isChecked()
+        )
         n = cr.count_review(rows)
         self.toast.emit(f"{len(rows)}행 정규화 완료" + (f" · 검토 필요 {n}행" if n else ""))
 

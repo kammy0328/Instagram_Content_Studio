@@ -19,8 +19,10 @@ def _small_font() -> QFont:
 
 
 RULER_H, SEL_H, FEED_H = 24, 18, 26
+WAVE_H = 26  # 소리 파형 (구간을 비트에 맞출 때)
 Y_RULER = 0
-Y_STORY = Y_RULER + RULER_H + 4
+Y_WAVE = Y_RULER + RULER_H + 2
+Y_STORY = Y_WAVE + WAVE_H + 4
 Y_REELS = Y_STORY + SEL_H + 2
 Y_FEED = Y_REELS + SEL_H + 2
 TOTAL_H = Y_FEED + FEED_H + 14
@@ -50,6 +52,7 @@ class TimelineWidget(QWidget):
         self.sb = QScrollBar(Qt.Orientation.Horizontal, self)
         self.sb.valueChanged.connect(self._on_scroll)
         self._fit_pending = True
+        self.peaks = None  # 프레임별 소리 크기 0~1 (numpy 배열). None = 아직 없음
         thumbs.thumbReady.connect(lambda _n: self.update())
 
     # ============================================================ 좌표/줌
@@ -169,6 +172,7 @@ class TimelineWidget(QWidget):
         p.fillRect(self.rect(), theme.C["PANEL"])
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self._paint_ruler(p)
+        self._paint_wave(p)
         self._paint_ranges(p)
         self._paint_feed(p)
         self._paint_playhead(p)
@@ -191,6 +195,31 @@ class TimelineWidget(QWidget):
             for f in range(f0, min(f1, self.count + step), sub):
                 x = self.x_of(f)
                 p.drawLine(QPointF(x, Y_RULER + 17), QPointF(x, Y_RULER + RULER_H))
+
+    def set_peaks(self, peaks) -> None:
+        self.peaks = peaks
+        self.update()
+
+    def _paint_wave(self, p: QPainter) -> None:
+        """소리 파형: 화면 1픽셀마다 그 구간의 가장 큰 소리를 위아래 대칭 막대로."""
+        p.fillRect(0, Y_WAVE, self.width(), WAVE_H, QColor("#121214"))
+        pk = self.peaks
+        if pk is None or len(pk) == 0:
+            return
+        mid = Y_WAVE + WAVE_H / 2
+        half = WAVE_H / 2 - 2
+        n = len(pk)
+        p.setPen(QPen(QColor(150, 150, 160, 170), 1))
+        x0 = max(0, int(self.x_of(0)))
+        x1 = min(self.width(), int(self.x_of(n)) + 1)
+        for x in range(x0, x1):
+            a = int(self.f_of(x))
+            b = max(a + 1, int(self.f_of(x + 1)))
+            if a >= n or b <= 0:
+                continue
+            v = float(pk[max(0, a) : min(n, b)].max())
+            h = max(0.5, v * half)
+            p.drawLine(QPointF(x + 0.5, mid - h), QPointF(x + 0.5, mid + h))
 
     def _paint_ranges(self, p: QPainter) -> None:
         st = self.project.state

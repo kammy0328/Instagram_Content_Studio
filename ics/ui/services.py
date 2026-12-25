@@ -950,3 +950,30 @@ class CoverRecommender(QObject):
             error = f"커버 추천 실패: {e}"
         self.busy = False
         self.finished.emit(res, error)
+
+
+def audio_peaks(wav_path: str, fps: float, count: int):
+    """재생용 WAV(16비트) 에서 프레임별 가장 큰 소리(0~1, 제곱근으로 작은 소리도 보이게). 실패하면 None."""
+    import numpy as np
+
+    try:
+        off = AudioPlayer._data_offset(wav_path)
+        if not off:
+            return None
+        data = np.memmap(wav_path, dtype="<i2", mode="r", offset=off)
+        n = len(data) // 2
+        if n <= 0 or count <= 0 or fps <= 0:
+            return None
+        spf = 48000.0 / fps
+        edges = np.minimum((np.arange(count + 1) * spf).astype(np.int64), n)
+        out = np.zeros(count, dtype=np.float32)
+        mono = np.abs(data[: n * 2].reshape(-1, 2)).max(axis=1) if n < 60_000_000 else None
+        for i in range(count):
+            a, b = int(edges[i]), int(edges[i + 1])
+            if b <= a:
+                continue
+            seg = mono[a:b] if mono is not None else np.abs(data[a * 2 : b * 2])
+            out[i] = float(seg.max()) / 32768.0
+        return np.sqrt(out)
+    except (OSError, ValueError):
+        return None

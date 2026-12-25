@@ -36,6 +36,9 @@ class RenderJob:
     eta: float | None = None
 
 
+SLIVER_MAX = 2  # 구간 끝에 이 프레임 수 이하로 걸친 컷은 실수로 본다 (번쩍임)
+
+
 @dataclass
 class RenderPlan:
     jobs: list[RenderJob] = field(default_factory=list)
@@ -275,6 +278,24 @@ def plan_render(
             plan.issues.append(
                 PlanIssue("warn", f"피드 중복/겹침 가능성 {len(project.feed_warnings())}건 (자동 삭제하지 않음)")
             )
+
+    # ---------------------------------------------------------------- 구간 끝의 컷 조각
+    from ..core import reframe
+
+    for name, which, s in (("STORY", "story", st.story), ("REELS", "reels", st.reels)):
+        if want(which) and s.enabled and s.length > SLIVER_MAX * 3 and st.cuts:
+            segs = reframe.segments(s.start, s.end, st.cuts)
+            if len(segs) > 1:
+                for side, seg in (("시작", segs[0]), ("끝", segs[-1])):
+                    n = seg.end - seg.start
+                    if 0 < n <= SLIVER_MAX:
+                        plan.issues.append(
+                            PlanIssue(
+                                "warn",
+                                f"{name} 구간 {side}에 {n}프레임짜리 컷 조각이 있습니다 (다른 컷이 번쩍 보임). "
+                                "구간 끝을 컷 경계에 맞추세요.",
+                            )
+                        )
 
     # ---------------------------------------------------------------- CAPTION
     if want("credits"):

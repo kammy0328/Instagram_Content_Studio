@@ -314,13 +314,18 @@ class LayoutEditor(QGroupBox):
         self.detect_crop.setObjectName("link")
         self.detect_crop.setEnabled(False)
         self.detect_crop.clicked.connect(lambda: self.cropRequested.emit(True))
+        # 자주 쓰지 않는 설정(검정 띠, 세로 위치)은 '고급' 안에 접어 둔다
+        self.adv_box = QWidget()
+        av = QVBoxLayout(self.adv_box)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(8)
         crop_row = QHBoxLayout()
         crop_row.addWidget(self.auto_crop, 1)
         crop_row.addWidget(self.detect_crop)
-        v.addLayout(crop_row)
+        av.addLayout(crop_row)
         self.crop_info = QLabel("")
         self.crop_info.setObjectName("hint")
-        v.addWidget(self.crop_info)
+        av.addWidget(self.crop_info)
         pr = QHBoxLayout()
         pr.setSpacing(8)
         self.py_lbl = QLabel("세로 위치")
@@ -328,7 +333,8 @@ class LayoutEditor(QGroupBox):
         pr.addWidget(self.py_lbl)
         self.py = slider(0, 100, 50)
         pr.addWidget(self.py, 1)
-        v.addLayout(pr)
+        av.addLayout(pr)
+        self.adv_box.setVisible(False)
         self.info = QLabel("")
         self.info.setObjectName("hint")
         self.info.setWordWrap(True)
@@ -380,6 +386,14 @@ class LayoutEditor(QGroupBox):
         self.reframe_info.setVisible(False)
         rv.addWidget(self.reframe_info)
         v.addWidget(self.reframe_box)
+        self.adv_btn = QPushButton("고급 설정")
+        self.adv_btn.setObjectName("link")
+        self.adv_btn.setCheckable(True)
+        self.adv_btn.setIcon(icons.icon("chevron-right", theme.MUTED, 13))
+        self.adv_btn.setToolTip("검정 띠 자동 크롭, 세로 위치")
+        self.adv_btn.toggled.connect(self.set_advanced)
+        v.addWidget(self.adv_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        v.addWidget(self.adv_box)
         self.reframe_box.setVisible(False)
         self._block = False
         self._crop_busy = False
@@ -391,6 +405,19 @@ class LayoutEditor(QGroupBox):
         self.r_fit.toggled.connect(self._sync_enabled)
         self.r_fill.toggled.connect(lambda on: self.reframe_box.setVisible(self._has_reframe and on))
         self._sync_enabled()
+
+    def set_advanced(self, on: bool) -> None:
+        """고급 설정(검정 띠, 세로 위치) 펼치기/접기."""
+        if self.adv_btn.isChecked() != on:
+            self.adv_btn.blockSignals(True)
+            self.adv_btn.setChecked(on)
+            self.adv_btn.blockSignals(False)
+        self.adv_btn.setIcon(icons.icon("chevron-down" if on else "chevron-right", theme.MUTED, 13))
+        self.adv_box.setVisible(on)
+        if on:
+            from . import motion
+
+            motion.fade_in(self.adv_box, motion.FAST)
 
     def _sync_enabled(self):
         self.detect_crop.setEnabled(self.auto_crop.isChecked() and not self._crop_busy)
@@ -441,6 +468,9 @@ class LayoutEditor(QGroupBox):
         self.py.setValue(int(round(lp.pos_y * 100)))
         self._sync_enabled()
         self._block = False
+
+        if (lp.auto_crop or abs(lp.pos_y - 0.5) > 1e-6) and not self.adv_btn.isChecked():
+            self.set_advanced(True)  # 기본값이 아닌 설정이 숨어 있지 않게
 
     def reset(self):
         self.set_value(
